@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -128,8 +131,13 @@ internal fun fuelCall(verdict: FuelVerdict): CareCall = when (verdict) {
     FuelVerdict.SHORT -> CareCall(R.string.car_fuel_dest_short, 2)
 }
 
+/** Where the fuel-to-destination range came from. */
+internal enum class FuelLevelFrom { CAR, OBD, TYPED }
+
 /** The car's range against the distance left to drive; [verdict] is null without a route. */
-internal class FuelToDest(val rangeKm: Int, val toGoKm: Double?) {
+
+internal class FuelToDest(val rangeKm: Int, val toGoKm: Double?, val source: FuelLevelFrom = FuelLevelFrom.CAR, val percent: Int? = null, val liters: Double? = null) {
+    val typed: Boolean get() = source == FuelLevelFrom.TYPED
     val verdict: FuelVerdict? = CareRules.fuelVerdict(rangeKm, toGoKm)
     val km: Double get() = toGoKm ?: 0.0
     val spareKm: Int get() = (rangeKm - km).toInt()
@@ -143,12 +151,23 @@ internal fun rememberFuelToDest(): FuelToDest? {
     val nav by NavDirections.state.collectAsState()
     val canFuel by McuReader.fuelPercent.collectAsState()
     val canRange by McuReader.rangeKm.collectAsState()
-    // Only the fuel level counts here, not every OBD sample.
+    // Only the fuel level counts here, not every OBD sample; and only from an adapter that is linked now.
     val obd = ObdBluetoothManager.data.collectAsState()
+    val link by ObdBluetoothManager.connectionState.collectAsState()
     val obdFuel by remember { derivedStateOf { obd.value.fuelLevelPct } }
+    val level = if (link == ObdConnectionState.CONNECTED) obdFuel else 0
     val car by CarProfileStore.profile.collectAsState()
-    val range = remember(canFuel, canRange, obdFuel, car) { carFuelInfo(canFuel, obdFuel, canRange)?.rangeKm } ?: return null
-    return FuelToDest(range, if (nav.active) CareRules.remainingKm(nav.eta) else null)
+    val typed by TypedFuelStore.state.collectAsState()
+    val toGo = if (nav.active) CareRules.remainingKm(nav.eta) else null
+    val read = remember(canFuel, canRange, level, car) { carFuelInfo(canFuel, level, canRange) }
+    if (read != null) {
+        val source = if (read.source == "OBD") FuelLevelFrom.OBD else FuelLevelFrom.CAR
+        return FuelToDest(read.rangeKm, toGo, source, percent = read.percent.takeIf { !read.percentEstimated }, liters = read.liters)
+    }
+    // No level from the car (no adapter, or an engine computer that doesn't serve PID 012F): the litres the driver typed.
+    val fuel = typed ?: return null
+    val per100 = TypedFuelStore.per100(car)
+    return FuelToDest(fuel.rangeKm(per100), toGo, FuelLevelFrom.TYPED, liters = fuel.litersNow(per100))
 }
 
 // --- Card pieces ----------------------------------------------------------------
@@ -382,7 +401,7 @@ internal fun EcoDriveCard(modifier: Modifier = Modifier) {
         val cents = if (LocalDriveLock.current.moving) 0 else 2
         InfoRow(
             stringResource(if (u.imperial) R.string.units_eco_fuel_mi else R.string.car_eco_fuel, decimal(u.distance(drive.distanceKm))),
-            stringResource(R.string.car_eco_fuel_value, decimal(liters), decimal(liters * car.fuelPrice, cents), car.currency)
+            stringResource(R.string.car_eco_fuel_value, decimal(liters), decimal(liters * car.priceNow, cents), car.currency)
         )
     }
 }
@@ -393,16 +412,19 @@ internal fun EcoDriveCard(modifier: Modifier = Modifier) {
 internal fun FuelToDestCard(modifier: Modifier = Modifier) {
     val trip = rememberFuelToDest()
     val u = LocalUnits.current
-    CareCard(stringResource(R.string.car_fuel_dest_title), modifier) {
+    val lock = LocalDriveLock.current
+    var asking by remember { mutableStateOf(false) }
+    // A tap tells how much fuel is in the tank when the car doesn't (or says the tank was just filled).
+    CareCard(stringResource(R.string.car_fuel_dest_title), modifier.clickable { lock.whenParked { asking = true } }) {
         if (trip == null) {
             Reading("--", u.distanceUnit, dimmed = true)
-            Hint(stringResource(R.string.car_fuel_dest_no_range))
+            Hint(stringResource(R.string.car_fuel_dest_tap_liters))
             return@CareCard
         }
         val verdict = trip.verdict
         if (verdict == null) {
             Reading(u.distance(trip.rangeKm).toString(), u.distanceUnit)
-            Hint(stringResource(R.string.car_fuel_dest_no_nav))
+            Hint(fuelDestNoNavHint(trip))
             return@CareCard
         }
         val call = fuelCall(verdict)
@@ -419,7 +441,77 @@ internal fun FuelToDestCard(modifier: Modifier = Modifier) {
             )
         )
     }
+    if (asking) TypedFuelDialog(onDismiss = { asking = false })
 }
+
+/** What the range without a route stands on: the OBD level, the litres typed in, or the car's own figure. */
+@Composable
+internal fun fuelDestNoNavHint(trip: FuelToDest): String = when {
+    trip.source == FuelLevelFrom.OBD && trip.percent != null -> stringResource(R.string.car_fuel_dest_obd_no_nav, trip.percent)
+    trip.typed -> stringResource(R.string.car_fuel_dest_liters_no_nav, String.format(java.util.Locale.getDefault(), "%.0f", trip.liters ?: 0.0))
+    else -> stringResource(R.string.car_fuel_dest_no_nav)
+}
+
+/**
+ * How much fuel is in the tank, in litres, for when it can't be read: no OBD
+ * adapter linked, or the car doesn't answer the fuel level PID. With the level
+ * read from the OBD it only says so.
+ */
+@Composable
+internal fun TypedFuelDialog(onDismiss: () -> Unit) {
+    ParkedOnly(onDismiss)
+    val typed by TypedFuelStore.state.collectAsState()
+    val car by CarProfileStore.profile.collectAsState()
+    val link by ObdBluetoothManager.connectionState.collectAsState()
+    val obd by ObdBluetoothManager.data.collectAsState()
+    val linked = link == ObdConnectionState.CONNECTED
+    val obdLevel = obd.fuelLevelPct.takeIf { linked && it > 0 }
+    val per100 = TypedFuelStore.per100(car)
+    var text by remember { mutableStateOf(typed?.litersNow(per100)?.let { String.format(java.util.Locale.getDefault(), "%.0f", it) }.orEmpty()) }
+    val save = {
+        TypedFuel.parse(text)?.let { TypedFuelStore.set(it.coerceAtMost(car.tank)) }
+        onDismiss()
+    }
+    if (obdLevel != null) {
+        SettingsSheet(
+            title = stringResource(R.string.car_fuel_dest_liters_title),
+            onDismiss = onDismiss,
+            actions = { SheetButton(stringResource(R.string.ai_done), onClick = onDismiss) }
+        ) {
+            Text(
+                stringResource(R.string.car_fuel_dest_obd_explain, obdLevel, String.format(java.util.Locale.getDefault(), "%.0f", obdLevel / 100.0 * car.tank)),
+                color = DashColors.TextSecondary, style = MaterialTheme.typography.bodyMedium
+            )
+            Text(stringResource(R.string.car_fuel_dest_basis, fmtL(car.tank), fmtL(per100)), color = DashColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+        return
+    }
+    SettingsSheet(
+        title = stringResource(R.string.car_fuel_dest_liters_title),
+        onDismiss = onDismiss,
+        actions = {
+            SheetButton(stringResource(R.string.car_fuel_dest_full_tank), primary = false) { TypedFuelStore.fullTank(); onDismiss() }
+            SheetButton(stringResource(R.string.ai_done), onClick = save)
+        }
+    ) {
+        Text(
+            stringResource(if (linked) R.string.car_fuel_dest_no_pid_explain else R.string.car_fuel_dest_no_obd_explain),
+            color = DashColors.TextSecondary, style = MaterialTheme.typography.bodyMedium
+        )
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            suffix = { Text("L") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(),
+            colors = fieldColors()
+        )
+        Text(stringResource(R.string.car_fuel_dest_basis, fmtL(car.tank), fmtL(per100)), color = DashColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun fmtL(v: Double): String = String.format(java.util.Locale.getDefault(), if (v % 1.0 == 0.0) "%.0f" else "%.1f", v)
 
 // --- Break reminder -------------------------------------------------------------
 
@@ -531,6 +623,9 @@ internal val FuelType.labelRes: Int
         FuelType.HYBRID -> R.string.car_fuel_hybrid
         FuelType.LPG -> R.string.car_fuel_lpg
         FuelType.ELECTRIC -> R.string.car_fuel_electric
+        FuelType.FLEX -> R.string.car_fuel_flex
+        FuelType.ETHANOL -> R.string.car_fuel_ethanol
+        FuelType.CNG -> R.string.car_fuel_cng
     }
 
 private fun tyreText(car: CarProfile): String {
