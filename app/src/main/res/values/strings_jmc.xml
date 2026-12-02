@@ -48,10 +48,14 @@
         <item quantity="other">%d apps closed</item>
     </plurals>
 
-    <!-- Fuel to destination: range typed off the trip computer (cars without a fuel level on OBD) -->
-    <string name="car_fuel_dest_tap_range">Tap to enter the range</string>
-    <string name="car_fuel_dest_typed_no_nav">Typed range, counted down as you drive. Start navigation to compare.</string>
-    <string name="car_fuel_dest_typed_title">Range left</string>
-    <string name="car_fuel_dest_typed_explain">This car doesn\'t send its fuel level. Type the range shown on the dashboard; it counts down as you drive. Just filled up? Tap Full tank.</string>
+    <!-- Fuel to destination: level from the OBD (PID 2F), or the litres typed in -->
+    <string name="car_fuel_dest_tap_liters">Tap to enter the fuel in the tank</string>
+    <string name="car_fuel_dest_liters_no_nav">About %1$s L in the tank (typed in), burnt down as you drive. Start navigation to compare.</string>
+    <string name="car_fuel_dest_obd_no_nav">Fuel level %1$d%% read from the OBD. Start navigation to compare.</string>
+    <string name="car_fuel_dest_liters_title">Fuel in the tank</string>
+    <string name="car_fuel_dest_no_obd_explain">No OBD adapter is linked, so the fuel level can\'t be read. Type how many litres are in the tank; they are burnt down as you drive. Just filled up? Tap Full tank.</string>
+    <string name="car_fuel_dest_no_pid_explain">The OBD is linked, but this car doesn\'t answer the fuel level (PID 2F). Type how many litres are in the tank; they are burnt down as you drive. Just filled up? Tap Full tank.</string>
+    <string name="car_fuel_dest_obd_explain">Read from the OBD: %1$d%% of the tank, about %2$s L. Nothing to type.</string>
+    <string name="car_fuel_dest_basis">Tank %1$s L · consumption %2$s L/100 km (Settings, Car)</string>
     <string name="car_fuel_dest_full_tank">Full tank</string>
 </resources>

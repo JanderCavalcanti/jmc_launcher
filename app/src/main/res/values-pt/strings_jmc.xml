@@ -48,10 +48,14 @@
         <item quantity="other">%d apps fechados</item>
     </plurals>
 
-    <!-- Combustivel ate o destino: autonomia digitada do painel (carros sem nivel no OBD) -->
-    <string name="car_fuel_dest_tap_range">Toque para informar a autonomia</string>
-    <string name="car_fuel_dest_typed_no_nav">Autonomia informada, descontando o que você rodou. Inicie uma rota para comparar.</string>
-    <string name="car_fuel_dest_typed_title">Autonomia restante</string>
-    <string name="car_fuel_dest_typed_explain">Este carro não envia o nível de combustível. Digite a autonomia que aparece no painel; ela vai sendo descontada conforme você roda. Acabou de abastecer? Toque em Tanque cheio.</string>
+    <!-- Combustivel ate o destino: nivel do OBD (PID 2F) ou litros informados -->
+    <string name="car_fuel_dest_tap_liters">Toque para informar o combustível no tanque</string>
+    <string name="car_fuel_dest_liters_no_nav">Cerca de %1$s L no tanque (informado), descontando o que você roda. Inicie uma rota para comparar.</string>
+    <string name="car_fuel_dest_obd_no_nav">Nível %1$d%% lido do OBD. Inicie uma rota para comparar.</string>
+    <string name="car_fuel_dest_liters_title">Combustível no tanque</string>
+    <string name="car_fuel_dest_no_obd_explain">Nenhum adaptador OBD conectado, então não dá para ler o nível. Digite quantos litros há no tanque; eles vão sendo descontados conforme você roda. Acabou de abastecer? Toque em Tanque cheio.</string>
+    <string name="car_fuel_dest_no_pid_explain">O OBD está conectado, mas este carro não responde o nível de combustível (PID 2F). Digite quantos litros há no tanque; eles vão sendo descontados conforme você roda. Acabou de abastecer? Toque em Tanque cheio.</string>
+    <string name="car_fuel_dest_obd_explain">Lido do OBD: %1$d%% do tanque, cerca de %2$s L. Não precisa digitar nada.</string>
+    <string name="car_fuel_dest_basis">Tanque de %1$s L · consumo %2$s L/100 km (Configurações, Carro)</string>
     <string name="car_fuel_dest_full_tank">Tanque cheio</string>
 </resources>
