@@ -132,12 +132,12 @@ internal fun fuelCall(verdict: FuelVerdict): CareCall = when (verdict) {
 }
 
 /** Where the fuel-to-destination range came from. */
-internal enum class FuelSource { CAR, OBD, TYPED }
+internal enum class FuelLevelFrom { CAR, OBD, TYPED }
 
 /** The car's range against the distance left to drive; [verdict] is null without a route. */
 
-internal class FuelToDest(val rangeKm: Int, val toGoKm: Double?, val source: FuelSource = FuelSource.CAR, val percent: Int? = null, val liters: Double? = null) {
-    val typed: Boolean get() = source == FuelSource.TYPED
+internal class FuelToDest(val rangeKm: Int, val toGoKm: Double?, val source: FuelLevelFrom = FuelLevelFrom.CAR, val percent: Int? = null, val liters: Double? = null) {
+    val typed: Boolean get() = source == FuelLevelFrom.TYPED
     val verdict: FuelVerdict? = CareRules.fuelVerdict(rangeKm, toGoKm)
     val km: Double get() = toGoKm ?: 0.0
     val spareKm: Int get() = (rangeKm - km).toInt()
@@ -161,13 +161,13 @@ internal fun rememberFuelToDest(): FuelToDest? {
     val toGo = if (nav.active) CareRules.remainingKm(nav.eta) else null
     val read = remember(canFuel, canRange, level, car) { carFuelInfo(canFuel, level, canRange) }
     if (read != null) {
-        val source = if (read.source == "OBD") FuelSource.OBD else FuelSource.CAR
+        val source = if (read.source == "OBD") FuelLevelFrom.OBD else FuelLevelFrom.CAR
         return FuelToDest(read.rangeKm, toGo, source, percent = read.percent.takeIf { !read.percentEstimated }, liters = read.liters)
     }
     // No level from the car (no adapter, or an engine computer that doesn't serve PID 012F): the litres the driver typed.
     val fuel = typed ?: return null
     val per100 = TypedFuelStore.per100(car)
-    return FuelToDest(fuel.rangeKm(per100), toGo, FuelSource.TYPED, liters = fuel.litersNow(per100))
+    return FuelToDest(fuel.rangeKm(per100), toGo, FuelLevelFrom.TYPED, liters = fuel.litersNow(per100))
 }
 
 // --- Card pieces ----------------------------------------------------------------
@@ -447,7 +447,7 @@ internal fun FuelToDestCard(modifier: Modifier = Modifier) {
 /** What the range without a route stands on: the OBD level, the litres typed in, or the car's own figure. */
 @Composable
 internal fun fuelDestNoNavHint(trip: FuelToDest): String = when {
-    trip.source == FuelSource.OBD && trip.percent != null -> stringResource(R.string.car_fuel_dest_obd_no_nav, trip.percent)
+    trip.source == FuelLevelFrom.OBD && trip.percent != null -> stringResource(R.string.car_fuel_dest_obd_no_nav, trip.percent)
     trip.typed -> stringResource(R.string.car_fuel_dest_liters_no_nav, String.format(java.util.Locale.getDefault(), "%.0f", trip.liters ?: 0.0))
     else -> stringResource(R.string.car_fuel_dest_no_nav)
 }
