@@ -58,4 +58,6 @@
     <string name="car_fuel_dest_obd_explain">Lido do OBD: %1$d%% do tanque, cerca de %2$s L. Não precisa digitar nada.</string>
     <string name="car_fuel_dest_basis">Tanque de %1$s L · consumo %2$s L/100 km (Configurações, Carro)</string>
     <string name="car_fuel_dest_full_tank">Tanque cheio</string>
+    <string name="car_fuel_dest_panel_label">Autonomia no painel (opcional)</string>
+    <string name="car_fuel_dest_panel_explain">Digite a autonomia que o painel do carro mostra agora, e o consumo é ajustado para bater com ela.</string>
 </resources>
