@@ -44,4 +44,14 @@ class TypedFuelTest {
         assertNull(TypedFuel.parse("1.2.3"))
         assertNull(TypedFuel.parse("999"))
     }
+
+    @Test
+    fun matchesTheConsumptionToTheDashboardRange() {
+        // 51 L and the dashboard says 510 km: 10 L/100 km.
+        assertEquals(10.0, TypedFuel.useFromPanel(51.0, 510)!!, 1e-9)
+        assertNull(TypedFuel.useFromPanel(51.0, 0))
+        assertNull(TypedFuel.useFromPanel(0.0, 510))
+        // 51 L for 5000 km would be 1 L/100 km: not believable.
+        assertNull(TypedFuel.useFromPanel(51.0, 5000))
+    }
 }

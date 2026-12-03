@@ -159,14 +159,21 @@ internal fun rememberFuelToDest(): FuelToDest? {
     val car by CarProfileStore.profile.collectAsState()
     val typed by TypedFuelStore.state.collectAsState()
     val toGo = if (nav.active) CareRules.remainingKm(nav.eta) else null
+    val panelUse by TypedFuelStore.panelUse.collectAsState()
+    val per100 = remember(car, panelUse) { TypedFuelStore.per100(car) }
     val read = remember(canFuel, canRange, level, car) { carFuelInfo(canFuel, level, canRange) }
     if (read != null) {
+        if (read.source == "OBD" && !read.rangeFromCar) {
+            // The level from the OBD at the consumption the car's dashboard counts on (or the
+            // fill-ups' average), not the profile's flat figure: city traffic burns far more.
+            val range = if (per100 > 0) (read.liters / per100 * 100).roundToInt() else read.rangeKm
+            return FuelToDest(range, toGo, FuelLevelFrom.OBD, percent = read.percent, liters = read.liters)
+        }
         val source = if (read.source == "OBD") FuelLevelFrom.OBD else FuelLevelFrom.CAR
         return FuelToDest(read.rangeKm, toGo, source, percent = read.percent.takeIf { !read.percentEstimated }, liters = read.liters)
     }
     // No level from the car (no adapter, or an engine computer that doesn't serve PID 012F): the litres the driver typed.
     val fuel = typed ?: return null
-    val per100 = TypedFuelStore.per100(car)
     return FuelToDest(fuel.rangeKm(per100), toGo, FuelLevelFrom.TYPED, liters = fuel.litersNow(per100))
 }
 
@@ -455,7 +462,8 @@ internal fun fuelDestNoNavHint(trip: FuelToDest): String = when {
 /**
  * How much fuel is in the tank, in litres, for when it can't be read: no OBD
  * adapter linked, or the car doesn't answer the fuel level PID. With the level
- * read from the OBD it only says so.
+ * read from the OBD it only says so. Either way the range the car's own
+ * dashboard shows can be typed, to match the consumption to the car's.
  */
 @Composable
 internal fun TypedFuelDialog(onDismiss: () -> Unit) {
@@ -464,27 +472,57 @@ internal fun TypedFuelDialog(onDismiss: () -> Unit) {
     val car by CarProfileStore.profile.collectAsState()
     val link by ObdBluetoothManager.connectionState.collectAsState()
     val obd by ObdBluetoothManager.data.collectAsState()
+    val panelUse by TypedFuelStore.panelUse.collectAsState()
     val linked = link == ObdConnectionState.CONNECTED
     val obdLevel = obd.fuelLevelPct.takeIf { linked && it > 0 }
-    val per100 = TypedFuelStore.per100(car)
+    val per100 = remember(car, panelUse) { TypedFuelStore.per100(car) }
     var text by remember { mutableStateOf(typed?.litersNow(per100)?.let { String.format(java.util.Locale.getDefault(), "%.0f", it) }.orEmpty()) }
-    val save = {
-        TypedFuel.parse(text)?.let { TypedFuelStore.set(it.coerceAtMost(car.tank)) }
-        onDismiss()
+    var panel by remember { mutableStateOf("") }
+    val panelKm = { panel.filter { it.isDigit() }.take(5).toIntOrNull() }
+    val basis = @Composable {
+        Text(stringResource(R.string.car_fuel_dest_basis, fmtL(car.tank), fmtL(per100)), color = DashColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+    }
+    val panelField = @Composable {
+        Text(stringResource(R.string.car_fuel_dest_panel_explain), color = DashColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            value = panel,
+            onValueChange = { panel = it },
+            singleLine = true,
+            label = { Text(stringResource(R.string.car_fuel_dest_panel_label)) },
+            suffix = { Text("km") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+            colors = fieldColors()
+        )
     }
     if (obdLevel != null) {
+        val liters = obdLevel / 100.0 * car.tank
         SettingsSheet(
             title = stringResource(R.string.car_fuel_dest_liters_title),
             onDismiss = onDismiss,
-            actions = { SheetButton(stringResource(R.string.ai_done), onClick = onDismiss) }
+            actions = {
+                SheetButton(stringResource(R.string.ai_done)) {
+                    panelKm()?.let { TypedFuelStore.matchPanel(liters, it) }
+                    onDismiss()
+                }
+            }
         ) {
             Text(
-                stringResource(R.string.car_fuel_dest_obd_explain, obdLevel, String.format(java.util.Locale.getDefault(), "%.0f", obdLevel / 100.0 * car.tank)),
+                stringResource(R.string.car_fuel_dest_obd_explain, obdLevel, String.format(java.util.Locale.getDefault(), "%.0f", liters)),
                 color = DashColors.TextSecondary, style = MaterialTheme.typography.bodyMedium
             )
-            Text(stringResource(R.string.car_fuel_dest_basis, fmtL(car.tank), fmtL(per100)), color = DashColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            basis()
+            panelField()
         }
         return
+    }
+    val save = {
+        TypedFuel.parse(text)?.let { l ->
+            val liters = l.coerceAtMost(car.tank)
+            TypedFuelStore.set(liters)
+            panelKm()?.let { TypedFuelStore.matchPanel(liters, it) }
+        }
+        onDismiss()
     }
     SettingsSheet(
         title = stringResource(R.string.car_fuel_dest_liters_title),
@@ -507,7 +545,8 @@ internal fun TypedFuelDialog(onDismiss: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             colors = fieldColors()
         )
-        Text(stringResource(R.string.car_fuel_dest_basis, fmtL(car.tank), fmtL(per100)), color = DashColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        basis()
+        panelField()
     }
 }
 
